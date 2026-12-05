@@ -19,7 +19,7 @@ class CandidateLayoutTest {
     private val metrics get() = inst.targetContext.resources.displayMetrics
 
     @Test
-    fun normalLayoutAlignsLeftCenterAndRightWithEmptySpace() {
+    fun normalLayoutAnchorsSecondCandidateToScreenWidth() {
         inst.runOnMainSync {
             val view = CandidateBarView(inst.targetContext)
             val picked = recordSelections(view)
@@ -34,7 +34,7 @@ class CandidateLayoutTest {
                 if (count < 3) tap(view, width - 1f)
                 assertTrue(picked.isEmpty())
 
-                if (count > 1) assertEquals(width / 2f, bounds(view, 1).exactCenterX(), 1f)
+                if (count > 1) assertEquals(metrics.widthPixels * 0.30f, bounds(view, 1).left.toFloat(), 1f)
                 if (count == 3) assertEquals(width, bounds(view, 2).right)
                 for (index in 0 until count) {
                     val current = bounds(view, index)
@@ -49,11 +49,16 @@ class CandidateLayoutTest {
                 picked.clear()
             }
 
+            view.setCandidates(candidates.take(2))
+            view.setCandidateSpacing(secondStartPercent = 42, oneHandGapPercent = 0)
+            assertEquals(metrics.widthPixels * 0.42f, bounds(view, 1).left.toFloat(), 1f)
+            view.setCandidateSpacing(secondStartPercent = 0, oneHandGapPercent = 100)
+            assertEquals(bounds(view, 0).right, bounds(view, 1).left)
         }
     }
 
     @Test
-    fun oneHandModeUsesBothEdgesWithoutChangingCandidateOrder() {
+    fun oneHandGapUsesKeyboardWidthAndShrinksToKeepCandidatesVisible() {
         inst.runOnMainSync {
             val view = CandidateBarView(inst.targetContext)
             val picked = recordSelections(view)
@@ -62,13 +67,29 @@ class CandidateLayoutTest {
             view.setCandidates(listOf("甲", "乙"))
             view.oneHanded = true
 
-            assertEquals(0, bounds(view, 0).left)
-            assertEquals(width, bounds(view, 1).right)
-            tap(view, width / 2f)
-            tap(view, bounds(view, 1).exactCenterX())
-            tap(view, bounds(view, 0).exactCenterX())
+            val first = bounds(view, 0)
+            val second = bounds(view, 1)
+            assertEquals(0, first.left)
+            assertEquals(width * 0.20f, (second.left - first.right).toFloat(), 1f)
+            tap(view, (first.right + second.left) / 2f)
+            tap(view, second.exactCenterX())
+            tap(view, first.exactCenterX())
             assertEquals(listOf(1, 0), picked)
 
+            view.setCandidateSpacing(secondStartPercent = 0, oneHandGapPercent = 35)
+            assertEquals(width * 0.35f, (bounds(view, 1).left - first.right).toFloat(), 1f)
+            view.setCandidateSpacing(secondStartPercent = 100, oneHandGapPercent = 0)
+            assertEquals(first.right, bounds(view, 1).left)
+
+            val narrowWidth = first.width() + second.width() + (6 * metrics.density).roundToInt()
+            layout(view, narrowWidth)
+            view.setCandidateSpacing(secondStartPercent = 30, oneHandGapPercent = 100)
+            assertFalse(view.needsExpansion(narrowWidth))
+            assertEquals(narrowWidth, bounds(view, 1).right)
+            assertEquals(first.right, bounds(view, 0).right)
+            assertTrue(bounds(view, 1).left >= bounds(view, 0).right)
+
+            layout(view, width)
             view.setCandidates(listOf("甲"))
             assertEquals(0, bounds(view, 0).left)
             assertTrue(bounds(view, 0).right < width / 2)

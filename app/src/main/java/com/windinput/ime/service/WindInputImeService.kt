@@ -636,6 +636,16 @@ class WindInputImeService :
         barView?.candidateBar?.apply {
             textSizeSp = userConfig.getInt("ui.android.candidate_text_sp", 21).toFloat()
             showDividers = userConfig.getBoolean("ui.android.candidate_divider", true)
+            setCandidateSpacing(
+                secondStartPercent = userConfig.getInt(
+                    "ui.android.candidate_second_start_percent",
+                    CandidateBarView.DEFAULT_SECOND_START_PERCENT,
+                ),
+                oneHandGapPercent = userConfig.getInt(
+                    "ui.android.candidate_one_hand_gap_percent",
+                    CandidateBarView.DEFAULT_ONE_HAND_GAP_PERCENT,
+                ),
+            )
         }
         barView?.showPageNo = userConfig.getBoolean("ui.android.candidate_page_no", false)
         barView?.iconChip = userConfig.getBoolean("ui.android.toolbar_icon_chip", false)

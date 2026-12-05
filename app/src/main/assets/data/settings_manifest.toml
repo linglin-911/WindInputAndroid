@@ -2481,6 +2481,34 @@ preview = "candidate_text"
 [[item]]
 page = "ui"
 section = "候选字体"
+key = "ui.android.candidate_second_start_percent"
+source = "android"
+type = "int"
+title = "普通模式次选起点"
+summary = "按屏幕宽度百分比定位"
+detail = "默认 30%，从屏幕左侧计算次候选的起点。设为 0% 时紧接首选。空间不足时会调整位置，尽量保留完整候选。"
+default = 30
+min = 0
+max = 100
+unit = "%"
+
+[[item]]
+page = "ui"
+section = "候选字体"
+key = "ui.android.candidate_one_hand_gap_percent"
+source = "android"
+type = "int"
+title = "单手模式候选间距"
+summary = "按单手键盘宽度留白"
+detail = "默认 20%，左右手模式共用。设为 0% 时紧排，空间不足时会自动缩短间距。点到空白处不上屏。"
+default = 20
+min = 0
+max = 100
+unit = "%"
+
+[[item]]
+page = "ui"
+section = "候选字体"
 key = "ui.android.candidate_page_no"
 source = "android"
 type = "toggle"

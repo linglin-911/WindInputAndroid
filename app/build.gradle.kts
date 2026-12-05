@@ -23,8 +23,8 @@ android {
         applicationId = "com.windinput.ime.xiaohe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 130
-        versionName = "0.5.4-beta.1-xiaohe.2"
+        versionCode = 131
+        versionName = "0.5.4-beta.1-xiaohe.3"
         // 仪器测试（androidTest）：自绘控件的无障碍动作等要在真实 Android 运行时里验
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

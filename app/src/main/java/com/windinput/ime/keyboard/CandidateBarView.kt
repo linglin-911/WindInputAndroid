@@ -112,6 +112,19 @@ class CandidateBarView(context: Context) : View(context) {
             refreshCandidateLayout()
         }
 
+    private var secondStartPercent = DEFAULT_SECOND_START_PERCENT
+    private var oneHandGapPercent = DEFAULT_ONE_HAND_GAP_PERCENT
+    private val screenLocation = IntArray(2)
+
+    fun setCandidateSpacing(secondStartPercent: Int, oneHandGapPercent: Int) {
+        val start = secondStartPercent.coerceIn(0, 100)
+        val gap = oneHandGapPercent.coerceIn(0, 100)
+        if (this.secondStartPercent == start && this.oneHandGapPercent == gap) return
+        this.secondStartPercent = start
+        this.oneHandGapPercent = gap
+        refreshCandidateLayout()
+    }
+
     /** 候选数量或宽度变化时，宿主检查是否需要给展开按钮让出空间。 */
     var onContentChanged: (() -> Unit)? = null
 
@@ -255,7 +268,7 @@ class CandidateBarView(context: Context) : View(context) {
     internal fun needsExpansion(availableWidth: Int): Boolean =
         candidates.size > (if (oneHanded) 2 else 3) || contentWidth > availableWidth
 
-    /** 先恢复紧排坐标，再为能放下的候选对齐。两种排法都使用原来的候选下标。 */
+    /** 先恢复紧排坐标，再按当前模式移动次选。两种排法都使用原来的候选下标。 */
     private fun placeCandidates() {
         var x = 0f
         for (rect in itemBounds) {
@@ -263,18 +276,22 @@ class CandidateBarView(context: Context) : View(context) {
             x = rect.right
         }
         if (itemBounds.size > 1 && !needsExpansion(width)) {
-            if (oneHanded || itemBounds.size == 3) {
+            if (itemBounds.size == 3) {
                 val last = itemBounds.last()
                 last.offsetTo(width - last.width(), 0f)
             }
-            if (!oneHanded) {
-                val middle = itemBounds[1]
-                val leftEdge = itemBounds.first().right
-                val rightEdge = itemBounds.getOrNull(2)?.left ?: width.toFloat()
-                // 长词紧邻中位时，移动次选以保留完整文字和独立的点击区域。
-                val latestLeft = (rightEdge - middle.width()).coerceAtLeast(leftEdge)
-                middle.offsetTo(((width - middle.width()) / 2).coerceIn(leftEdge, latestLeft), 0f)
+            val second = itemBounds[1]
+            val leftEdge = itemBounds.first().right
+            val rightEdge = itemBounds.getOrNull(2)?.left ?: width.toFloat()
+            val preferredLeft = if (oneHanded) {
+                leftEdge + width * (oneHandGapPercent / 100f)
+            } else {
+                getLocationOnScreen(screenLocation)
+                resources.displayMetrics.widthPixels * (secondStartPercent / 100f) - screenLocation[0]
             }
+            // 空间不足时移动次选，已放得下的候选保持完整且互相独立。
+            val latestLeft = (rightEdge - second.width()).coerceAtLeast(leftEdge)
+            second.offsetTo(preferredLeft.coerceIn(leftEdge, latestLeft), 0f)
         }
         val limit = maxScroll()
         if (limit == 0f) scroller.forceFinished(true)
@@ -523,6 +540,9 @@ class CandidateBarView(context: Context) : View(context) {
     }
 
     companion object {
+        const val DEFAULT_SECOND_START_PERCENT = 30
+        const val DEFAULT_ONE_HAND_GAP_PERCENT = 20
+
         /**
          * 把已有注释对齐到 [size] 条：短了补空串（前一段没带注释，中途开了开关），
          * 长了截掉（核心两次返回的条数对不上时也不该崩，宁可那几条不显示灰字）。
