@@ -24,7 +24,7 @@ ss_tap_desc() {   # 按 content-desc 点（图标按钮没有 text）
     die "找不到描述为「$1」的节点"
 }
 ss_open_detail() {   # 方案显示名：从设置首页一路点进它的方案设置页（第一屏：分组入口）
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
     sleep 2
     tap_text "方案"
     ss_tap_desc "「$1」的设置"

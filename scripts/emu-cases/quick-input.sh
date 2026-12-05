@@ -41,13 +41,13 @@ qi_letters() {   # 九宫底行「返回」回 123 层（从哪里进回哪里�
 # 候选来源（核心 schema.mix_modes 里 quick_mix 的 members）：设置页「快捷候选来源」开关与拖动排序。
 # （--only 时第一个 section 之前的定义才保留，故放在这里）取样词 man：拼音（出厂在英文之前）出「慢 / 满…」，英文出 man。用例前后写回整份核心配置
 qs_open() {   # 设置 → 输入 → 快捷输入 → 快捷候选来源
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
     sleep 2
     tap_text "输入"; tap_text "快捷输入"; tap_text "快捷候选来源"
     sleep 1
 }
 qs_type_man() {   # 回测试台，; 进快捷输入打 man（不上屏）
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.TestPadActivity"
     sleep 1
     reset_pad
     qi_swipe n
@@ -151,7 +151,7 @@ section "[87] 设置「输入 → 快捷输入 → 小数保留位数」拖到 2
 qi_core_orig="$(read_core_cfg)"
 write_kb_cfg "$(qi_cfg 'touch_quick_input = true # emu-test')"
 restart_pad
-adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
 sleep 2
 tap_text "输入"
 tap_text "快捷输入"
@@ -166,7 +166,7 @@ sleep 1.2
 check_match "写进核心配置 decimal_places = 2" '^decimal_places = 2$' \
     "$(read_core_cfg | grep -E '^decimal_places' | head -1)"
 # 回测试台（back_to_pad 定义在 [46]，--only 时不在）：NEW_TASK | CLEAR_TASK，不杀进程，核心照旧
-adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
+adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.TestPadActivity"
 sleep 1
 reset_pad
 tap_key w; tap_key q; tap_key v; tap_key b; tap_key SPACE; sleep 0.4
@@ -232,7 +232,7 @@ adb_q shell input swipe 540 1900 540 500 300; sleep 0.8
 check "历史开着：出现历史条数上限" "yes" "$(dump_xml | grep -qF 'text="历史条数上限"' && echo yes || echo no)"
 check_match "members 末尾加上了 quick_input.history" '"english", "quick_input.history"\]' "$(qs_members)"
 write_core_cfg "$qs_core_orig"
-adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
+adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.TestPadActivity"
 sleep 1
 
 # 写回整套用例的基线配置

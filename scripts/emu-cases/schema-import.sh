@@ -27,12 +27,12 @@ si_push() {   # 本地文件 → 应用私有目录 files/e2e-schema/<名字>
     "$ADB" -s "$SERIAL" shell run-as "$PKG" sh -c "'cat > $SI_DIR/$2'" < "$1"
 }
 si_view() {   # 用文件关联打开 files/e2e-schema/<名字>
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SchemeImportActivity" -a android.intent.action.VIEW -d "$SI_URI_BASE/$1" -t application/octet-stream
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SchemeImportActivity" -a android.intent.action.VIEW -d "$SI_URI_BASE/$1" -t application/octet-stream
     sleep 2
 }
 si_user_file_exists() { adb_ shell ls "$SI_USER_SCHEMAS/$1" 2>/dev/null | grep -q "$1" && echo yes || echo no; }
 si_open_scheme_bottom() {   # 方案显示名：设置 → 方案 → 点它的齿轮进方案设置页，翻到底露出「删除方案 / 恢复自带版本」
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
     sleep 2
     tap_text "方案"
     sleep 1
@@ -50,7 +50,7 @@ si_open_scheme_bottom() {   # 方案显示名：设置 → 方案 → 点它的�
     die "找不到「$1」的设置入口"
 }
 si_open_enabled_schemas() {   # 设置 → 方案（方案列表：开关 | 齿轮；删除 / 恢复在各方案的设置页最下方）
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
     sleep 2
     tap_text "方案"
     sleep 1
@@ -59,12 +59,12 @@ si_open_enabled_schemas() {   # 设置 → 方案（方案列表：开关 | 齿�
 }
 
 # 预热核心：刚装完包的第一次冷启动里立刻走文件关联，核心可能还没建好（报「输入法核心未就绪」）
-adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
 sleep 8
 
 section "[53b] 文件关联的 intent-filter 匹配：.wpkg / zip 的 VIEW 与 SEND 都能解析到导入 Activity"
 si_resolves() {   # 参数原样交给 query-activities
-    adb_ shell cmd package query-activities --brief "$@" | grep -q "$PKG/.settings.SchemeImportActivity" && echo yes || echo no
+    adb_ shell cmd package query-activities --brief "$@" | grep -q "$COMPONENT.settings.SchemeImportActivity" && echo yes || echo no
 }
 check "VIEW file://*.wpkg（无 MIME）" "yes" "$(si_resolves -a android.intent.action.VIEW -d file:///sdcard/x.wpkg -t application/vnd.unknown)"
 check "VIEW content://*.a.b.wpkg（文件名带点）" "yes" "$(si_resolves -a android.intent.action.VIEW -d content://x.provider/doc/a.b.wpkg -t application/vnd.unknown)"
@@ -246,4 +246,4 @@ tap_text "知道了"
 sleep 1
 adb_q shell run-as "$PKG" rm -rf "$SI_DIR"
 rm -rf "$SI_TMP"
-back_to_pad 2>/dev/null || adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
+back_to_pad 2>/dev/null || adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.TestPadActivity"

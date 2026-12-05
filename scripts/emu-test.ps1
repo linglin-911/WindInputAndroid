@@ -21,8 +21,9 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $adb = "D:\Develop\SDK\AndroidSdk\platform-tools\adb.exe"
-$pkg = "com.windinput.ime"
-$ime = "$pkg/.service.WindInputImeService"
+$pkg = "com.windinput.ime.xiaohe"
+$component = "$pkg/com.windinput.ime"
+$ime = "${component}.service.WindInputImeService"
 
 function Adb { & $adb -s $Serial @args }
 
@@ -157,13 +158,13 @@ function Get-EditBounds {
             }
         }
         Start-Sleep -Milliseconds 700
-        Adb shell am start -n "$pkg/.settings.TestPadActivity" | Out-Null
+        Adb shell am start -n "${component}.settings.TestPadActivity" | Out-Null
     }
     throw "找不到测试输入框（重试 12 次仍无）"
 }
 
 function Reset-Pad {
-    Adb shell am start -n "$pkg/.settings.TestPadActivity" | Out-Null
+    Adb shell am start -n "${component}.settings.TestPadActivity" | Out-Null
     Start-Sleep -Seconds 2
     # 清空：全选 + 删除（比重启 Activity 快，且不会掉 IME）
     $b = Get-EditBounds

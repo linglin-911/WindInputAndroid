@@ -20,7 +20,7 @@ android {
     compileSdkMinor = 0
 
     defaultConfig {
-        applicationId = "com.windinput.ime"
+        applicationId = "com.windinput.ime.xiaohe"
         minSdk = 26
         targetSdk = 36
         versionCode = 129

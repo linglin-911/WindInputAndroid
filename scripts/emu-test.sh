@@ -67,10 +67,11 @@ snap_self="$(dirname "$0")"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/sdk}}"
 ADB="${ADB:-$SDK/platform-tools/adb}"
 [[ -x "$ADB" ]] || ADB="$(command -v adb)" || { echo "找不到 adb" >&2; exit 1; }
-PKG="com.windinput.ime"
+PKG="com.windinput.ime.xiaohe"
+COMPONENT="$PKG/com.windinput.ime"
 # 用户层在外部存储（Android/data/<包名>/files，文件管理器可达）：adb shell 直接读写，不用 run-as
 EXT="/sdcard/Android/data/$PKG/files"
-IME="$PKG/.service.WindInputImeService"
+IME="$COMPONENT.service.WindInputImeService"
 
 # 坑 4：剥掉 CRLF 的 \r，否则等值断言全线假失败
 adb_() { "$ADB" -s "$SERIAL" "$@" 2>/dev/null | tr -d '\r'; }
@@ -356,7 +357,7 @@ get_edit_bounds() {
         # watchdog 就判 SystemUI 无响应。认 aerr_close 这个按钮 id，点掉继续。
         dismiss_anr "$xml"
         sleep 0.7
-        adb_q shell am start -n "$PKG/.settings.TestPadActivity"
+        adb_q shell am start -n "$COMPONENT.settings.TestPadActivity"
     done
     die "找不到测试输入框（重试 12 次仍无）"
 }
@@ -385,7 +386,7 @@ dismiss_anr() {
 }
 
 reset_pad() {
-    adb_q shell am start -n "$PKG/.settings.TestPadActivity"
+    adb_q shell am start -n "$COMPONENT.settings.TestPadActivity"
     # 不必干等：tap_edit 找输入框本身就轮询重试（此前固定 sleep 2，全量五十多次就是两分钟）
     sleep 0.3
     tap_edit
@@ -408,7 +409,7 @@ clear_pad() {
 # 重启测试台回到第 1 场景。`am start -S` 会 force-stop **整个包**，输入法也在其中
 # ——系统随即切回 Gboard（坑 2），所以重启后必须重新 enable / set。
 restart_pad() {
-    adb_q shell am start -S -n "$PKG/.settings.TestPadActivity"
+    adb_q shell am start -S -n "$COMPONENT.settings.TestPadActivity"
     adb_q shell ime enable "$IME"
     adb_q shell ime set "$IME"
     sleep 2
@@ -1360,7 +1361,7 @@ has_text() {   # 当前界面有没有这段文字（等界面稳定，最多约
     done
     echo no
 }
-adb_q shell am start -n "$PKG/.settings.SettingsActivity"
+adb_q shell am start -n "$COMPONENT.settings.SettingsActivity"
 sleep 3
 check "首页有「开始使用」" "yes" "$(has_text 开始使用)"
 tap_text "方案"
@@ -1647,7 +1648,7 @@ scroll_top() {
 # 打开设置的命令短语页：NEW_TASK | CLEAR_TASK 新开一个设置（总从首页起；前面的用例可能把设置
 # 留在别的页上，如 [38] 停在「我的词条」——那里点不到「词库」），不杀进程，输入法与核心照旧
 open_phrases_page() {
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
     sleep 2
     tap_text "词库"
     # 词库总览先显示「正在启动…」、方案读到后才铺卡片：布局还在动时点，会点到挪过来的别的行
@@ -1659,7 +1660,7 @@ open_phrases_page() {
 # 从设置回测试台：设置在前台时普通的 am start 拉不回测试台（两者可能同在一个任务栈里），
 # 用 NEW_TASK | CLEAR_TASK 新开一个——不杀进程，输入法与核心照旧
 back_to_pad() {
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.TestPadActivity"
     sleep 1
 }
 phrases_restore_defaults() {

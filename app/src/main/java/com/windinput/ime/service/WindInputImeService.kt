@@ -634,8 +634,14 @@ class WindInputImeService :
             showSwipeHints = userConfig.getBoolean("ui.android.show_swipe_hints", true)
             enterLabel = enterActionLabel(info)
         }
-        barView?.candidateBar?.textSizeSp = userConfig.getInt("ui.android.candidate_text_sp", 21).toFloat()
-        barView?.candidateBar?.showDividers = userConfig.getBoolean("ui.android.candidate_divider", true)
+        barView?.candidateBar?.apply {
+            textSizeSp = userConfig.getInt("ui.android.candidate_text_sp", 21).toFloat()
+            showDividers = userConfig.getBoolean("ui.android.candidate_divider", true)
+            setCandidateSpacing(
+                userConfig.getInt("ui.android.candidate_start_percent", CandidateBarView.DEFAULT_START_PERCENT),
+                userConfig.getInt("ui.android.candidate_gap_dp", CandidateBarView.DEFAULT_GAP_DP),
+            )
+        }
         barView?.showPageNo = userConfig.getBoolean("ui.android.candidate_page_no", false)
         barView?.iconChip = userConfig.getBoolean("ui.android.toolbar_icon_chip", false)
         keyboardWindow?.keyboardView?.let {

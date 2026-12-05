@@ -14,11 +14,11 @@ rp_has_text() {   # 当前界面有没有这段文字（等界面稳定，最多
     echo no
 }
 rp_back_to_pad() {   # 从设置回测试台（设置在前台时普通的 am start 拉不回来）
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.TestPadActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.TestPadActivity"
     sleep 1
 }
 rp_settings() {   # 新开一个设置页并直达某一页（NEW_TASK | CLEAR_TASK，路由只在创建时读）
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity" -e page "$1"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity" -e page "$1"
     sleep 2.5
 }
 rp_center() {   # 前台应用里文字为 $1 的节点中心 → "x y"

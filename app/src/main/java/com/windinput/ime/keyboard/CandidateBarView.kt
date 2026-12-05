@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.OverScroller
 import com.windinput.ime.core.TextSegment
+import kotlin.math.ceil
 
 /**
  * 候选条：横向展示候选词，**可拖动滚动**，点选上屏。
@@ -99,11 +100,21 @@ class CandidateBarView(context: Context) : View(context) {
             firstPaint.textSize = value * density
             hintPaint.textSize = value * density
             commentPaint.textSize = value * density * COMMENT_SCALE
-            itemBounds.clear()
-            contentWidth = 0f
-            measureFrom(0)
-            invalidate()
+            remeasureCandidates()
         }
+
+    private var startPercent = DEFAULT_START_PERCENT
+    private var itemGapPx = DEFAULT_GAP_DP * density
+
+    fun setCandidateSpacing(startPercent: Int, gapDp: Int) {
+        val percent = startPercent.coerceIn(0, 100)
+        val gapPx = gapDp.coerceIn(0, 32) * density
+        if (this.startPercent == percent && itemGapPx == gapPx) return
+        this.startPercent = percent
+        itemGapPx = gapPx
+        remeasureCandidates()
+    }
+
     private val helperPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** 首选底块与按下底块：圆角，不用整格矩形（两家主流都是圆角块） */
@@ -142,7 +153,12 @@ class CandidateBarView(context: Context) : View(context) {
     /** 内容总宽（决定可滚动范围） */
     private var contentWidth = 0f
 
+    private var leadingSpace = 0f
+    private val screenLocation = IntArray(2)
+
     private var scrollX = 0f
+    /** 视口左边缘在内容坐标系中的位置，绘制、触摸和无障碍共用 */
+    private val viewportLeft: Float get() = scrollX - leadingSpace
     private val scroller = OverScroller(context)
     private var velocityTracker: VelocityTracker? = null
 
@@ -178,11 +194,7 @@ class CandidateBarView(context: Context) : View(context) {
         // 新一轮候选从头看起：保留上一轮的滚动位置会让用户以为候选没更新
         scrollX = 0f
         scroller.forceFinished(true)
-        itemBounds.clear()
-        contentWidth = 0f
-        measureFrom(0)
-        invalidate()
-        a11yChanged()
+        remeasureCandidates()
     }
 
     /**
@@ -199,12 +211,7 @@ class CandidateBarView(context: Context) : View(context) {
         segments = itemSegments
         pressedIndex = -1
         loadingMore = false
-        itemBounds.clear()
-        contentWidth = 0f
-        measureFrom(0)
-        scrollX = scrollX.coerceIn(0f, maxScroll())
-        invalidate()
-        a11yChanged()
+        remeasureCandidates()
     }
 
     /** 续取到货：**只量新来的这一段**，已有的量过就不再动 */
@@ -221,6 +228,15 @@ class CandidateBarView(context: Context) : View(context) {
         if (moreSegments.isNotEmpty()) segments = CandidateText.align(segments, from, emptyList()) + moreSegments
         candidates = candidates + more
         measureFrom(from)
+        updateLeadingSpace()
+        invalidate()
+        a11yChanged()
+    }
+
+    private fun remeasureCandidates() {
+        itemBounds.clear()
+        measureFrom(0)
+        updateLeadingSpace()
         invalidate()
         a11yChanged()
     }
@@ -229,6 +245,7 @@ class CandidateBarView(context: Context) : View(context) {
     private fun measureFrom(from: Int) {
         var x = if (from == 0) 0f else contentWidth
         for (i in from until candidates.size) {
+            if (i > 0) x += itemGapPx
             val comment = comments.getOrNull(i).orEmpty()
             val commentW = if (comment.isEmpty()) 0f else commentGap + commentPaint.measureText(comment)
             val w = bodyWidth(i) + commentW + itemPaddingH * 2
@@ -236,6 +253,20 @@ class CandidateBarView(context: Context) : View(context) {
             x += w
         }
         contentWidth = x
+    }
+
+    private fun updateLeadingSpace() {
+        leadingSpace = 0f
+        if (startPercent > 0 && width > 0 && itemBounds.isNotEmpty()) {
+            getLocationOnScreen(screenLocation)
+            val preferred = resources.displayMetrics.widthPixels * (startPercent / 100f) - screenLocation[0]
+            // 给靠左时能完整显示的那一段候选留足空间。首项本身就超宽时从左侧开始。
+            val lastFull = itemBounds.lastOrNull { it.right <= width }
+            if (lastFull != null) {
+                leadingSpace = preferred.coerceIn(0f, width - lastFull.right)
+            }
+        }
+        scrollX = scrollX.coerceIn(0f, maxScroll())
     }
 
     /** 第 [i] 条正文宽（分段时逐段按各自的笔量） */
@@ -250,11 +281,12 @@ class CandidateBarView(context: Context) : View(context) {
 
     private val a11y = object : androidx.customview.widget.ExploreByTouchHelper(this) {
         override fun getVirtualViewAt(x: Float, y: Float): Int =
-            findIndex(x).takeIf { it >= 0 } ?: INVALID_ID
+            findIndex(x, y).takeIf { it >= 0 } ?: INVALID_ID
 
         override fun getVisibleVirtualViews(ids: MutableList<Int>) {
+            val left = viewportLeft
             itemBounds.forEachIndexed { i, r ->
-                if (r.right > scrollX && r.left < scrollX + width) ids += i
+                if (r.right > left && r.left < left + width) ids += i
             }
         }
 
@@ -271,9 +303,9 @@ class CandidateBarView(context: Context) : View(context) {
             node.text = text
             node.contentDescription = if (comment.isEmpty()) text else "$text，编码 $comment"
             // 内容坐标 → 视图坐标，并夹进视口（部分露出的候选只报看得见的那段）
-            val left = (rect.left - scrollX).coerceAtLeast(0f)
-            val right = (rect.right - scrollX).coerceAtMost(width.toFloat())
-            node.setBoundsInParent(android.graphics.Rect(left.toInt(), 0, right.toInt().coerceAtLeast(left.toInt() + 1), height))
+            val left = ceil(rect.left - viewportLeft).toInt().coerceIn(0, width)
+            val right = ceil(rect.right - viewportLeft).toInt().coerceIn(0, width)
+            node.setBoundsInParent(android.graphics.Rect(left, 0, right, height))
             node.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_CLICK)
             node.addAction(androidx.core.view.accessibility.AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
         }
@@ -315,7 +347,7 @@ class CandidateBarView(context: Context) : View(context) {
         more()
     }
 
-    private fun maxScroll(): Float = (contentWidth - width).coerceAtLeast(0f)
+    private fun maxScroll(): Float = (leadingSpace + contentWidth - width).coerceAtLeast(0f)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // 高度跟父容器走（条区候选行的高度由 KeyboardDimens 定），没给定值才用自带的 44dp
@@ -329,23 +361,31 @@ class CandidateBarView(context: Context) : View(context) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeightPx)
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        updateLeadingSpace()
+        a11yChanged()
+    }
+
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
             scrollX = scroller.currX.toFloat().coerceIn(0f, maxScroll())
             // 惯性滑行同样要能触发续取：甩一下就到尾部是最常见的用法
             maybeRequestMore()
+            if (scroller.isFinished) a11yChanged()
             postInvalidateOnAnimation()
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(bgColor)
+        val left = viewportLeft
         canvas.save()
-        canvas.translate(-scrollX, 0f)
+        canvas.translate(-left, 0f)
         candidates.forEachIndexed { i, item ->
             val rect = itemBounds.getOrNull(i) ?: return@forEachIndexed
             // 视口裁剪：只画看得见的
-            if (rect.right < scrollX || rect.left > scrollX + width) return@forEachIndexed
+            if (rect.right <= left || rect.left >= left + width) return@forEachIndexed
             if (i == 0) {
                 helperPaint.color = pillColor
                 canvas.drawRoundRect(pill(rect), pillRadius, pillRadius, helperPaint)
@@ -357,10 +397,11 @@ class CandidateBarView(context: Context) : View(context) {
             // 首选右边那条线贴着底块，不画
             if (i > 1 && showDividers) {
                 helperPaint.color = separatorColor
+                val dividerX = rect.left + if (itemGapPx > 0f) 0.5f else 0f
                 canvas.drawLine(
-                    rect.left,
+                    dividerX,
                     barHeightPx * 0.28f,
-                    rect.left,
+                    dividerX,
                     barHeightPx * 0.72f,
                     helperPaint,
                 )
@@ -398,7 +439,7 @@ class CandidateBarView(context: Context) : View(context) {
                 scroller.forceFinished(true)
                 downX = event.x
                 dragging = false
-                pressedIndex = findIndex(event.x)
+                pressedIndex = findIndex(event.x, event.y)
                 longPressFired = false
                 if (pressedIndex >= 0) {
                     KeyHaptics.tap(this)
@@ -409,8 +450,8 @@ class CandidateBarView(context: Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                // 手指竖着滑出候选条：不再算长按（多半是想去按键盘）
-                if (event.y < 0 || event.y > height) removeCallbacks(longPress)
+                // 手指移到间隙或离开候选，取消该候选的长按。
+                if (pressedIndex >= 0 && findIndex(event.x, event.y) != pressedIndex) removeCallbacks(longPress)
                 val dx = downX - event.x
                 if (!dragging && kotlin.math.abs(dx) > touchSlop) {
                     dragging = true
@@ -443,7 +484,7 @@ class CandidateBarView(context: Context) : View(context) {
                         )
                         postInvalidateOnAnimation()
                     }
-                } else if (index >= 0 && findIndex(event.x) == index) {
+                } else if (index >= 0 && findIndex(event.x, event.y) == index) {
                     listener?.onCandidateSelected(index)
                 }
                 releaseTracker()
@@ -471,13 +512,17 @@ class CandidateBarView(context: Context) : View(context) {
         dragging = false
     }
 
-    /** 视口 x → 候选下标（内部换算滚动量） */
-    private fun findIndex(viewX: Float): Int {
-        val contentX = viewX + scrollX
+    /** 视口坐标 → 候选下标，留白和间隙中没有候选 */
+    private fun findIndex(viewX: Float, viewY: Float): Int {
+        if (viewX < 0f || viewX >= width || viewY < 0f || viewY >= height) return -1
+        val contentX = viewX + viewportLeft
         return itemBounds.indexOfFirst { contentX >= it.left && contentX < it.right }
     }
 
     companion object {
+        const val DEFAULT_START_PERCENT = 33
+        const val DEFAULT_GAP_DP = 8
+
         /**
          * 把已有注释对齐到 [size] 条：短了补空串（前一段没带注释，中途开了开关），
          * 长了截掉（核心两次返回的条数对不上时也不该崩，宁可那几条不显示灰字）。

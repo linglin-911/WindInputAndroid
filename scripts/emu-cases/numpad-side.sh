@@ -49,7 +49,7 @@ ns_bottom() {   # 翻到页底（添加框、恢复默认在列表下面）
 }
 ns_open() {   # 新开设置页，进「键盘布局 → 数字键盘符号」
     local y
-    adb_q shell am start -f 0x10008000 -n "$PKG/.settings.SettingsActivity"
+    adb_q shell am start -f 0x10008000 -n "$COMPONENT.settings.SettingsActivity"
     sleep 2
     # 首页一屏放不下「手机键盘」组，往下翻着找
     y="$(row_y_of 键盘布局)" || die "设置首页找不到「键盘布局」"
