@@ -15,7 +15,7 @@ qi_swipe() {   # key：从键中心上滑 1.5 行，等气泡抬手出字
 }
 qi_cfg() {   # 在整套基线配置的 [ui.android] 段里再加几行（同名键先剥掉，免得重复键）
     local body
-    body="$(printf '%s\n' "$SUITE_KB_ORIG" | grep -vE '^[[:space:]]*(touch_quick_input|toolbar_pins)[[:space:]]*=')"
+    body="$(printf '%s\n' "$SUITE_KB_ORIG" | grep -vE '^[[:space:]]*touch_quick_input[[:space:]]*=')"
     with_comment_off "$body" | awk -v add="$1" \
         '{ print } /^[[:space:]]*\[ui\.android\][[:space:]]*(#.*)?$/ { print add }'
 }
@@ -80,14 +80,15 @@ check "上滑 1 2 * 3 都进缓冲，没有上屏" "你好" "$(get_pad_text)"
 tap_key SPACE; sleep 0.5
 check "空格上屏算式结果 12*3=36" "你好36" "$(get_pad_text)"
 
-section "[81] 快捷输入：从工具栏进入，已有重复候选时上滑数字同样进缓冲"
-write_kb_cfg "$(qi_cfg 'toolbar_pins = "keyboard,emoji,clipboard,text_edit,quick_input" # emu-test')"
+section "[81] 快捷输入：从快捷面板进入，已有重复候选时上滑数字同样进缓冲"
+write_kb_cfg "$(qi_cfg 'touch_quick_input = false # emu-test')"
 restart_pad
 reset_pad
 # 先上屏「你好」留下重复候选；退格删掉「好」顺带收起联想，工具栏才露出来
 tap_key w; tap_key q; tap_key v; tap_key b; tap_key SPACE; sleep 0.4
 tap_key BS; sleep 0.4
 check "前提：框里剩「你」" "你" "$(get_pad_text)"
+tap_ime 快捷功能
 tap_ime 快捷输入
 qi_swipe q; qi_swipe w
 check "上滑 1 2 没有把重复候选顶上屏" "你" "$(get_pad_text)"

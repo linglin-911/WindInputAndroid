@@ -34,7 +34,6 @@ import com.windinput.ime.core.UserConfig
 import com.windinput.ime.core.suspendsLearning
 import com.windinput.ime.keyboard.BackspaceGesture
 import com.windinput.ime.keyboard.HardwareKeys
-import com.windinput.ime.keyboard.ToolbarItem
 import com.windinput.ime.keyboard.KeyHaptics
 import com.windinput.ime.keyboard.BarView
 import com.windinput.ime.keyboard.CandidateBarView
@@ -272,7 +271,7 @@ class WindInputImeService :
         )
 
         // 面板区外面再包一层横排：单手模式时在一侧放「换边 / 退出」那一条（见 applyOneHand）。
-        // 条区不进这一层——候选在单手时照样满宽，能多看几个
+        // 条区由 applyOneHand 同步留边，与下方的键盘面板对齐。
         val panelContainer = FrameLayout(this)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(panelContainer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -637,10 +636,6 @@ class WindInputImeService :
         barView?.candidateBar?.apply {
             textSizeSp = userConfig.getInt("ui.android.candidate_text_sp", 21).toFloat()
             showDividers = userConfig.getBoolean("ui.android.candidate_divider", true)
-            setCandidateSpacing(
-                userConfig.getInt("ui.android.candidate_start_percent", CandidateBarView.DEFAULT_START_PERCENT),
-                userConfig.getInt("ui.android.candidate_gap_dp", CandidateBarView.DEFAULT_GAP_DP),
-            )
         }
         barView?.showPageNo = userConfig.getBoolean("ui.android.candidate_page_no", false)
         barView?.iconChip = userConfig.getBoolean("ui.android.toolbar_icon_chip", false)
@@ -650,7 +645,6 @@ class WindInputImeService :
         }
         // 输入视图可能刚重建（配色变了），无痕标记跟着重设
         barView?.setIncognito(manualIncognito || fieldSuspendsLearning)
-        barView?.setPinned(visiblePins())
         clipSuggestionEnabled = userConfig.getBoolean("ui.android.clip_suggestion", true)
         inlinePreedit = userConfig.getBoolean("ui.android.inline_preedit", false)
         autoCapEnabled = userConfig.getBoolean("ui.android.auto_cap", true)
@@ -1321,11 +1315,25 @@ class WindInputImeService :
         val row = oneHandRow ?: return
         val strip = oneHandStrip ?: return
         val mode = oneHandMode()
+        val active = mode == OneHandStrip.LEFT || mode == OneHandStrip.RIGHT
+        val sideWidth = if (active) (resources.displayMetrics.widthPixels * OneHandStrip.WIDTH_FRACTION).toInt() else 0
         row.removeView(strip)
-        if (mode != OneHandStrip.LEFT && mode != OneHandStrip.RIGHT) return
-        val width = (resources.displayMetrics.widthPixels * OneHandStrip.WIDTH_FRACTION).toInt()
-        val lp = LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.MATCH_PARENT)
-        if (mode == OneHandStrip.RIGHT) row.addView(strip, 0, lp) else row.addView(strip, lp)
+        if (active) {
+            val lp = LinearLayout.LayoutParams(sideWidth, LinearLayout.LayoutParams.MATCH_PARENT)
+            if (mode == OneHandStrip.RIGHT) row.addView(strip, 0, lp) else row.addView(strip, lp)
+        }
+
+        barView?.let { bar ->
+            val left = if (mode == OneHandStrip.RIGHT) sideWidth else 0
+            val right = if (mode == OneHandStrip.LEFT) sideWidth else 0
+            val lp = bar.layoutParams as LinearLayout.LayoutParams
+            if (lp.leftMargin != left || lp.rightMargin != right) {
+                lp.leftMargin = left
+                lp.rightMargin = right
+                bar.layoutParams = lp
+            }
+            bar.candidateBar.oneHanded = active
+        }
     }
 
     private fun setOneHand(mode: String) {
@@ -1907,13 +1915,11 @@ class WindInputImeService :
 
     // ── 工具栏 ───────────────────────────────────────────────────
 
-    override fun onToolbarAction(action: BarView.ToolbarAction) {
-        val wm = windowManager ?: return
-        when (action) {
-            BarView.ToolbarAction.QUICK_PANEL -> quickPanelWindow?.let { wm.show(it) }
-            BarView.ToolbarAction.HIDE_IME -> requestHideSelf(0)
-        }
+    override fun onOpenQuickPanel() {
+        quickPanelWindow?.let { windowManager?.show(it) }
     }
+
+    override fun onHideKeyboard() = requestHideSelf(0)
 
     // ── 快捷功能面板 ─────────────────────────────────────────────
 
@@ -1958,58 +1964,21 @@ class WindInputImeService :
         }
     }
 
-    // ── 工具栏常驻按钮（快捷面板「编辑工具栏」里挑）──────────────────
-
-    override fun toolbarPins(): List<ToolbarItem> =
-        ToolbarItem.parse(userConfig.getString(ToolbarItem.CONFIG_KEY, ToolbarItem.DEFAULT_PINS))
-
-    override fun onToolbarPinsChanged(pins: List<ToolbarItem>) {
-        userConfig.put(ToolbarItem.CONFIG_KEY, ToolbarItem.format(pins))
-        barView?.setPinned(visiblePins())
-    }
-
-    /** 实际摆上工具栏的：没有语音输入法时不摆语音，当前方案进不了临时拼音时不摆它 */
-    private fun visiblePins(): List<ToolbarItem> = toolbarPins().filter {
-        when (it) {
-            ToolbarItem.VOICE -> voiceInputAvailable()
-            ToolbarItem.TEMP_PINYIN -> tempPinyinAvailable()
-            else -> true
-        }
-    }
-
     /** 临时拼音是码表方案（五笔）里临时打一个拼音；拼音、双拼、英文方案用不上 */
     override fun tempPinyinAvailable(): Boolean {
         val active = session.schemas().firstOrNull { it.active } ?: return false
         return !latinInput && active.id !in NON_CODETABLE_SCHEMAS
     }
 
-    override fun onToolbarItemFromPanel(item: ToolbarItem) {
+    override fun onTemporaryPinyin() = sendLeadKeyFromPanel('`')
+
+    override fun onQuickInput() = sendLeadKeyFromPanel(';')
+
+    private fun sendLeadKeyFromPanel(key: Char) {
         windowManager?.showKeyboard()
-        onToolbarItem(item)
-    }
-
-    override fun onToolbarItem(item: ToolbarItem) {
-        when (item) {
-            ToolbarItem.KEYBOARD -> onOpenPanel(QuickPanelWindow.Target.KEYBOARD_SELECT)
-            ToolbarItem.CLIPBOARD -> onOpenPanel(QuickPanelWindow.Target.CLIPBOARD)
-            ToolbarItem.TEXT_EDIT -> onOpenPanel(QuickPanelWindow.Target.TEXT_EDIT)
-            ToolbarItem.EMOJI -> onOpenPanel(QuickPanelWindow.Target.EMOJI)
-            ToolbarItem.VOICE -> onVoiceInput()
-            ToolbarItem.SWITCH_IME -> onSwitchInputMethod()
-            ToolbarItem.SETTINGS -> onOpenSettings()
-            ToolbarItem.ONE_HAND -> onToggleOneHand()
-            ToolbarItem.INCOGNITO -> onToggleIncognito()
-            // 替用户按一下引导键（电脑上空码时按 ` / ; 进这两个模式），引擎侧行为一致。
-            // 有编码先上屏首选：引导键只在空码时生效
-            ToolbarItem.TEMP_PINYIN -> sendLeadKey('`')
-            ToolbarItem.QUICK_INPUT -> sendLeadKey(';')
-        }
-    }
-
-    private fun sendLeadKey(key: Char) {
         if (directInput) return
         if (composing) commitDirect("")
-        // 工具栏按钮必须进模式：用 PHYSICAL 绕开「触摸 `;` 不是引导键」的开关
+        // 快捷面板固定按引导键处理，与触摸字面符号的设置独立。
         engineKey(KeyAction.Text(key), shifted = false, source = KeySource.PHYSICAL)
     }
 

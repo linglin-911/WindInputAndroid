@@ -2481,34 +2481,6 @@ preview = "candidate_text"
 [[item]]
 page = "ui"
 section = "候选字体"
-key = "ui.android.candidate_start_percent"
-source = "android"
-type = "int"
-title = "候选起始位置"
-summary = "按屏幕宽度调整左侧留白"
-detail = "默认 33%，设为 0% 靠左。空间不足时会缩短留白，尽量多显示完整候选。"
-default = 33
-min = 0
-max = 100
-unit = "%"
-
-[[item]]
-page = "ui"
-section = "候选字体"
-key = "ui.android.candidate_gap_dp"
-source = "android"
-type = "int"
-title = "候选间距"
-summary = "点到候选之间的空白时不上屏"
-detail = "默认 8 dp，设为 0 dp 恢复原有间距。"
-default = 8
-min = 0
-max = 32
-unit = "dp"
-
-[[item]]
-page = "ui"
-section = "候选字体"
 key = "ui.android.candidate_page_no"
 source = "android"
 type = "toggle"
@@ -2548,8 +2520,7 @@ key = "ui.android.toolbar_icon_chip"
 source = "android"
 type = "toggle"
 title = "工具栏图标圆底"
-summary = "空闲工具栏的图标衬一个白色圆底"
-detail = "关掉后图标直接画在工具栏上，没有底托。"
+summary = "给快捷功能按钮加圆底"
 default = false
 
 [[item]]

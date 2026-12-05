@@ -19,7 +19,7 @@ import com.windinput.ime.core.TextSegment
  * │ 五 aa                    1/3 │  编码行（KeyboardDimens.barPreeditDp，只在候选态）
  * │ 式  戒  工  ...            ∨ │  候选行
  * ├──────────────────────────────┤
- * │ ⠿          🕶 无痕          ∨ │  或：工具栏，占满整个条区高度、图标居中
+ * │            🕶 无痕          ⠿ │  或：工具栏，占满整个条区高度
  * └──────────────────────────────┘
  * ```
  *
@@ -34,7 +34,7 @@ import com.windinput.ime.core.TextSegment
  * 主行三态优先级：候选 > 剪贴板建议 > 工具栏；建议条 30s 超时自动消失。
  *
  * **候选展开态**（下方铺开全部候选）主行强制切工具栏：候选已在网格里，条上再画一遍
- * 纯属重复；同时尾格由「收起键盘」变「返回」——展开面板自己没有返回栏，
+ * 纯属重复；同时尾格由「快捷功能」变「返回」——展开面板自己没有返回栏，
  * 这一格就是它唯一的退路。
  */
 @SuppressLint("ViewConstructor")
@@ -45,7 +45,7 @@ class BarView(
 ) : LinearLayout(context) {
 
     interface Listener {
-        fun onToolbarAction(action: ToolbarAction)
+        fun onOpenQuickPanel()
 
         /** 展开/收起候选全览（同一个钮往返） */
         fun onToggleExpanded()
@@ -55,15 +55,10 @@ class BarView(
 
         fun onPasteSuggestion(text: String)
 
-        /** 工具栏上常驻的功能按钮（见 [setPinned]） */
-        fun onToolbarItem(item: ToolbarItem)
-
         /** 手指按在条区上（[down] = true）/ 离开。联想候选正被滑动、长按时不该被计时收掉 */
         fun onBarTouch(down: Boolean) = Unit
 
     }
-
-    enum class ToolbarAction { QUICK_PANEL, HIDE_IME }
 
     companion object {
         /**
@@ -77,16 +72,9 @@ class BarView(
 
         private const val PREPARING_TEXT = "词库准备中…"
 
-        /** 工具栏两端图标格的宽度（dp）：入口在最左、尾格在最右，中间留空 */
-        /**
-         * 空闲工具栏的图标尺寸，量自小米小爱输入法（1080 宽、2.625 倍屏）：格宽 128px、
-         * 宫格 45px / 笑脸 51px，Lucide 的 24 格图标框折合 60px，线宽 5px；
-         * 收起箭头 41px 宽，按它自己的比例单独放大。首尾图标中心离屏幕边 91px。
-         */
-        const val TOOLBAR_ICON_DP = 49
-        const val TOOLBAR_ICON_BOX_DP = 21f
-        const val TOOLBAR_COLLAPSE_BOX_DP = 27f
-        const val TOOLBAR_SIDE_PAD_DP = 10
+        private const val TOOLBAR_ICON_DP = 49
+        private const val TOOLBAR_ICON_BOX_DP = 21f
+        private const val TOOLBAR_SIDE_PAD_DP = 10
 
         /** 圆托直径：比工具栏行（38dp）略小，上下各留 2dp */
         const val TOOLBAR_CHIP_DP = 34f
@@ -111,15 +99,8 @@ class BarView(
     var iconChip = false
         set(value) {
             field = value
-            applyIconChip()
+            trailingIcon.chipDp = if (value) TOOLBAR_CHIP_DP else 0f
         }
-
-    private fun applyIconChip() {
-        val d = if (iconChip) TOOLBAR_CHIP_DP else 0f
-        gridIcon.chipDp = d
-        trailingIcon.chipDp = d
-        for (i in 0 until pinnedRow.childCount) (pinnedRow.getChildAt(i) as? PanelIcon)?.chipDp = d
-    }
 
     // ── 编码行 ───────────────────────────────────────────────────
     // 编码行高度固定（竖屏 20dp、横屏 16dp，见 KeyboardDimens），字号按 dp 而非 sp：
@@ -205,13 +186,6 @@ class BarView(
     }
 
     /**
-     * 工具栏尾格：与 [expandButton] 同一个屏幕位置（条区最右）。
-     *
-     * 常态是「收起键盘」；候选展开时变「返回」——用户看到的就是「原下拉钮的位置
-     * 变成了返回」。两个动作共用一格而不是并排两格：这一格的语义恒为
-     * 「离开当前这层」，并排反而要用户分辨两个下箭头。
-     */
-    /**
      * 无痕标记：放在空闲工具栏中间那块空地上。无痕是「看不见的状态」，忘了关就一直学不会，
      * 必须常驻可见；只在工具栏态显示（打字时条区归候选）。
      */
@@ -243,36 +217,6 @@ class BarView(
         visibility = INVISIBLE
     }
 
-    /** 工具栏上常驻的功能按钮，排在「快捷功能」之后 */
-    private val pinnedRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-
-    /** 设置常驻按钮（顺序即排列顺序）。快捷面板里编辑完、每次弹键盘时由 Service 调 */
-    fun setPinned(items: List<ToolbarItem>) {
-        pinnedRow.removeAllViews()
-        for (item in items) {
-            val glyph = item.glyph
-            val view: View = if (glyph != null) {
-                icon(glyph) { listener.onToolbarItem(item) }.apply {
-                    boxDp = TOOLBAR_ICON_BOX_DP
-                    chipDp = if (iconChip) TOOLBAR_CHIP_DP else 0f
-                }
-            } else {
-                TextView(context).apply {
-                    text = item.text
-                    textSize = 17f
-                    gravity = Gravity.CENTER
-                    setTextColor(Palette.current.icon)
-                    setOnClickListener {
-                        KeyHaptics.tap(it)
-                        listener.onToolbarItem(item)
-                    }
-                }
-            }
-            view.contentDescription = item.label
-            pinnedRow.addView(view, LayoutParams(dp(TOOLBAR_ICON_DP), LayoutParams.MATCH_PARENT))
-        }
-    }
-
     /** 学习是否暂停（手动无痕或输入框要求），见 [incognitoLabel] */
     fun setIncognito(on: Boolean) {
         incognito = on
@@ -297,15 +241,12 @@ class BarView(
     }
 
     private val trailingIcon = PanelIcon(context).apply {
-        glyph = PanelIcon.Glyph.COLLAPSE
-        boxDp = TOOLBAR_COLLAPSE_BOX_DP
+        glyph = PanelIcon.Glyph.GRID
+        boxDp = TOOLBAR_ICON_BOX_DP
         setHapticClick {
-            if (expanded) listener.onToggleExpanded() else listener.onToolbarAction(ToolbarAction.HIDE_IME)
+            if (expanded) listener.onToggleExpanded() else listener.onOpenQuickPanel()
         }
     }
-
-    private val gridIcon = icon(PanelIcon.Glyph.GRID) { listener.onToolbarAction(ToolbarAction.QUICK_PANEL) }
-        .apply { boxDp = TOOLBAR_ICON_BOX_DP }
 
     private val dismissSuggestion = Runnable { hideClipSuggestion() }
 
@@ -313,7 +254,17 @@ class BarView(
         orientation = VERTICAL
 
         // ── 候选态：编码行 + 候选行（含展开钮） ──
-        val candidateLine = LinearLayout(context).apply {
+        val candidateLine = object : LinearLayout(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                // 按主行的整宽判断，候选能排下时可用到键盘的右边缘。
+                expandButton.visibility = if (candidateBar.needsExpansion(MeasureSpec.getSize(widthMeasureSpec))) {
+                    VISIBLE
+                } else {
+                    GONE
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             orientation = HORIZONTAL
             addView(
                 candidateBar,
@@ -323,6 +274,11 @@ class BarView(
                 expandButton,
                 LayoutParams(dp(44), LayoutParams.MATCH_PARENT),
             )
+        }
+        candidateBar.onContentChanged = {
+            if (candidateBar.needsExpansion(candidateLine.width) != (expandButton.visibility == VISIBLE)) {
+                candidateLine.requestLayout()
+            }
         }
         candidateRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -448,12 +404,12 @@ class BarView(
 
     /**
      * 候选全览面板的开合：条区随之在「候选行」与「工具栏（快捷模式）」之间切换，
-     * 尾格同步在「收起键盘」与「返回」之间切换。
+     * 尾格同步在「快捷功能」与「返回」之间切换。
      */
     fun setExpanded(expanded: Boolean) {
         this.expanded = expanded
         trailingIcon.glyph =
-            if (expanded) PanelIcon.Glyph.BACK else PanelIcon.Glyph.COLLAPSE
+            if (expanded) PanelIcon.Glyph.BACK else PanelIcon.Glyph.GRID
         refreshCenterNote()
         applyState(
             when {
@@ -510,17 +466,11 @@ class BarView(
 
     private fun dp(value: Int): Int = (value * density).toInt()
 
-    /**
-     * 空闲工具栏，按大众布局（豆包 / 微信，docs/android-ime-features.md §14.1）只放两格：
-     * 左端是快捷面板入口（表情、剪贴板、文本编辑、设置都在面板里），右端是尾格
-     * （见 [trailingIcon]），中间留空。此前常驻 6 个等宽图标，空闲时满屏是按钮。
-     */
+    /** 空闲时可点的功能统一由右侧快捷面板入口提供。 */
     private fun buildToolbar(): View = LinearLayout(context).apply {
         orientation = HORIZONTAL
         setBackgroundColor(Palette.current.barBackground)
         setPadding(dp(TOOLBAR_SIDE_PAD_DP), 0, dp(TOOLBAR_SIDE_PAD_DP), 0)
-        addView(gridIcon, LayoutParams(dp(TOOLBAR_ICON_DP), LayoutParams.MATCH_PARENT))
-        addView(pinnedRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(centerNote, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(trailingIcon, LayoutParams(dp(TOOLBAR_ICON_DP), LayoutParams.MATCH_PARENT))
     }

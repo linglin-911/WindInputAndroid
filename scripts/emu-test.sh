@@ -236,9 +236,20 @@ tap_text() {
     die "找不到文字为「$1」的节点"
 }
 
-# 点候选条第 n 项（0 起，按等宽粗估；候选窄时够用）
+# 点候选条第 n 项（0 起）。取键盘上方第一行的候选节点，按实际边界点选。
 tap_candidate() {
-    adb_q shell input tap $(( 60 + $1 * 120 )) "$GEO_BARY"
+    local node l t r b
+    read -r l t r b <<< "$(
+        ime_xml | sed 's/<node/\n<node/g' | while IFS= read -r node; do
+            [[ "$node" == *'class="android.widget.Button"'* && "$node" == *"package=\"$PKG\""* ]] || continue
+            [[ "$node" =~ text=\"[^\"]+\" ]] || continue
+            if [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]]; then
+                printf '%s %s %s %s\n' "${BASH_REMATCH[@]:1:4}"
+            fi
+        done | sort -k2,2n -k1,1n | awk -v row="$(( $1 + 1 ))" 'NR == 1 { top = $2 } NR == row && $2 == top'
+    )"
+    [[ -n "$b" ]] || die "找不到候选栏第 $(( $1 + 1 )) 项"
+    adb_q shell input tap $(( (l + r) / 2 )) $(( (t + b) / 2 ))
     sleep 0.5
 }
 
@@ -1902,8 +1913,8 @@ reset_pad
 source "$ROOT/scripts/emu-cases/schema-import.sh"
 # 单个方案设置（[58]–[61]）
 source "$ROOT/scripts/emu-cases/schema-settings.sh"
-# 编辑工具栏（[62]–[64]）
-source "$ROOT/scripts/emu-cases/toolbar-edit.sh"
+# 单入口快捷菜单（[62]–[64]）
+source "$ROOT/scripts/emu-cases/quick-menu.sh"
 # 九宫格左列符号（[65]–[67]）
 source "$ROOT/scripts/emu-cases/numpad-side.sh"
 # 退格下滑恢复刚删的内容（[68]–[68d]）

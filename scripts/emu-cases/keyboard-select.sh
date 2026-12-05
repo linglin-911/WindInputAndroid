@@ -4,29 +4,20 @@
 #
 # 面板每格是「方框字 + 标签」，标签即可点的文字（全键盘拼音 / 五笔键盘 / 清风英文 / 英文直输 / 键盘管理）；
 # 清风英文是英文方案（带补全候选），英文直输是引擎的英文模式（字母直出、无候选）；
-# 当前方案那格的 content-desc 是「<标签>·当前」。入口：工具栏常驻的「键盘」（出厂常驻里排第一）
-# 或快捷面板里的「键盘」格。用例开头剥掉 toolbar_pins（= 出厂常驻），结尾写回基线配置。
+# 当前方案那格的 content-desc 是「<标签>·当前」。入口位于快捷面板的「键盘」格。
 
 ks_current() {   # 面板里当前高亮的那格标签
     ime_xml | grep -oE 'content-desc="[^"]*·当前"' | head -1 | sed -E 's/content-desc="(.*)·当前"/\1/'
 }
-ks_left() {   # 节点左边距（找不到返回空）
-    local l t r b
-    read -r l t r b <<< "$(ime_bounds "$1")" || true
-    echo "${l:-}"
-}
-ks_open() {   # 从工具栏的「键盘」打开键盘选择
+ks_open() {
+    tap_ime 快捷功能
     tap_ime 键盘
     sleep 0.6
 }
 
-section "[69] 键盘选择：工具栏出厂常驻「键盘」排第一，打开后列出方案、清风英文、英文直输、键盘管理，五笔高亮"
-write_kb_cfg "$(with_comment_off "$SUITE_KB_ORIG" | grep -vE '^[[:space:]]*toolbar_pins[[:space:]]*=')"
-restart_pad
+section "[69] 从快捷面板打开键盘选择，列出方案和键盘管理，五笔高亮"
 wait_chinese >/dev/null
 reset_pad
-kb_l="$(ks_left 键盘)"; emo_l="$(ks_left 表情)"
-check "工具栏「键盘」在「表情」左边" "yes" "$( [[ -n "$kb_l" && -n "$emo_l" ]] && (( kb_l < emo_l )) && echo yes || echo no)"
 ks_open
 ks_xml="$(ime_xml)"
 ks_has() { grep -q "text=\"$1\"" <<< "$ks_xml" && echo yes || echo no; }
@@ -44,7 +35,7 @@ sleep 3
 reset_pad
 tap_key n; tap_key i; tap_key SPACE
 check_match "切到拼音：ni 出汉字" "$CN" "$(get_pad_text)"
-reset_pad   # 上屏后条区是联想候选，清空回到工具栏才有「键盘」
+reset_pad
 ks_open
 check "再打开：全键盘拼音高亮" "全键盘拼音" "$(ks_current)"
 tap_ime 五笔键盘

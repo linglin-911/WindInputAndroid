@@ -89,10 +89,22 @@ function Tap-Key([string]$name) {
     throw "未知键位: $name"
 }
 
-# 点候选条第 n 项（0 起，按等宽粗估；候选窄时够用）
+# 点候选条第 n 项（0 起），使用候选节点的实际边界。
 function Tap-Candidate([int]$n) {
-    $g = $script:geo
-    Adb shell input tap ([int](60 + $n * 120)) $g.BarY | Out-Null
+    Adb shell uiautomator dump --windows /sdcard/wind-ime.xml | Out-Null
+    [xml]$snapshot = (Adb shell cat /sdcard/wind-ime.xml) -join "`n"
+    $nodes = $snapshot.SelectNodes("//node[@class='android.widget.Button' and @package='$pkg' and string-length(@text)>0]")
+    $rects = @(
+        foreach ($node in $nodes) {
+            if ($node.bounds -match '\[(\d+),(\d+)\]\[(\d+),(\d+)\]') {
+                [pscustomobject]@{ Left = [int]$Matches[1]; Top = [int]$Matches[2]; Right = [int]$Matches[3]; Bottom = [int]$Matches[4] }
+            }
+        }
+    )
+    $ordered = @($rects | Sort-Object Top, Left)
+    if ($n -ge $ordered.Count -or $ordered[$n].Top -ne $ordered[0].Top) { throw "找不到候选栏第 $($n + 1) 项" }
+    $item = $ordered[$n]
+    Adb shell input tap ([int](($item.Left + $item.Right) / 2)) ([int](($item.Top + $item.Bottom) / 2)) | Out-Null
     Start-Sleep -Milliseconds 500
 }
 

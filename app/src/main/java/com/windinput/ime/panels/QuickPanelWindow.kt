@@ -1,25 +1,19 @@
 package com.windinput.ime.panels
 
 import com.windinput.ime.keyboard.setHapticClick
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.windinput.ime.core.EngineCmd
 import com.windinput.ime.core.UiEvent
-import com.windinput.ime.keyboard.BarView
 import com.windinput.ime.keyboard.InputWindow
 import com.windinput.ime.keyboard.Palette
 import com.windinput.ime.keyboard.PanelIcon
-import com.windinput.ime.keyboard.ToolbarItem
-import com.windinput.ime.keyboard.ToolbarPinEdit
 
 /**
  * 快捷功能面板：主流输入法「更多」页的形态——**4 列图标格子**。切方案在「键盘」格打开的
@@ -48,6 +42,8 @@ class QuickPanelWindow(
 
         fun onBackToKeyboard()
 
+        fun onHideKeyboard()
+
         /** 弹系统输入法选择器 */
         fun onSwitchInputMethod()
 
@@ -71,17 +67,12 @@ class QuickPanelWindow(
         /** 单手模式开关：打开到上次那一侧，再点关掉 */
         fun onToggleOneHand()
 
-        /** 工具栏上常驻的按钮（顺序即排列） */
-        fun toolbarPins(): List<ToolbarItem>
-
-        /** 编辑工具栏后保存 */
-        fun onToolbarPinsChanged(pins: List<ToolbarItem>)
-
         /** 当前方案能进临时拼音（码表方案） */
         fun tempPinyinAvailable(): Boolean
 
-        /** 面板里点了一个也能常驻工具栏的入口（临时拼音 / 快捷输入），与工具栏上点它同一处理 */
-        fun onToolbarItemFromPanel(item: ToolbarItem)
+        fun onTemporaryPinyin()
+
+        fun onQuickInput()
     }
 
     enum class Target { EMOJI, CLIPBOARD, TEXT_EDIT, KEYBOARD_SELECT }
@@ -90,13 +81,6 @@ class QuickPanelWindow(
         const val COLUMNS = 4
         const val TILE_HEIGHT_DP = 64
         const val MIN_TILE_HEIGHT_DP = 40
-        const val EDIT_MIN_TILE_HEIGHT_DP = 54
-
-        /** 编辑工具栏时顶部「工具栏预览」行的高度（dp） */
-        const val PREVIEW_ROW_DP = 50
-
-        const val EDIT_HINT = "按住拖动调顺序，点 ⊖ 移除，点 ＋ 加入"
-
         /**
          * 「简入繁出」格是否摆出来。引擎的 s2tShown 默认 false（简繁没开就不显示），所以
          * 引擎状态还没推送（null）时也不能摆：否则首次打开多出一格，状态一到又少一格
@@ -105,18 +89,7 @@ class QuickPanelWindow(
         fun s2tTileVisible(s2tShown: Boolean?): Boolean = s2tShown == true
     }
 
-    /**
-     * 编辑工具栏中：顶部出工具栏预览（拖动换位、⊖ 移除）；能常驻的格子右上角出 ＋（未常驻）
-     * / ✓（已常驻），点格子改为加入 / 移除，不能常驻的格子（中文标点等开关）变淡、点了无效。
-     * 顶栏右侧「编辑工具栏 / 完成」切换。
-     */
-    private var editingPins = false
-    private var editButton: TextView? = null
-    private var editHint: TextView? = null
     private var tileGrid: GridLayout? = null
-
-    /** 编辑工具栏时的工具栏预览：常驻项按工具栏顺序排成 [ToolbarItem.MAX_PINS] 个等宽槽 */
-    private var previewRow: LinearLayout? = null
     private var status: UiEvent.Status? = null
 
     override fun onCreateView(context: Context): View {
@@ -127,36 +100,6 @@ class QuickPanelWindow(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(4), dp(8))
         }
-
-        val hint = TextView(context).apply {
-            text = EDIT_HINT
-            textSize = 12f
-            setTextColor(Palette.current.hint)
-            visibility = View.GONE
-        }
-        editHint = hint
-        column.addView(
-            hint,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            },
-        )
-
-        val preview = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            visibility = View.GONE
-            // 被拖的项放大浮起，别被行边裁掉
-            clipChildren = false
-            clipToPadding = false
-        }
-        previewRow = preview
-        column.clipChildren = false
-        column.addView(
-            preview,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(PREVIEW_ROW_DP)).apply {
-                bottomMargin = dp(8)
-            },
-        )
 
         val grid = GridLayout(context).apply { columnCount = COLUMNS }
         tileGrid = grid
@@ -176,56 +119,12 @@ class QuickPanelWindow(
             isVerticalScrollBarEnabled = false
             addView(column)
         }
-        val edit = PanelScaffold.headerButton(context, "编辑工具栏") { setEditing(context, !editingPins) }
-        editButton = edit
         return PanelScaffold.build(
             context = context,
             title = "快捷功能",
             onBack = listener::onBackToKeyboard,
             content = scroll,
-            rightView = edit,
         )
-    }
-
-    private fun setEditing(context: Context, on: Boolean) {
-        editingPins = on
-        editButton?.text = if (on) "完成" else "编辑工具栏"
-        editHint?.visibility = if (on) View.VISIBLE else View.GONE
-        resetHint()
-        rebuildTiles(context)
-    }
-
-    private fun resetHint() {
-        editHint?.apply {
-            text = EDIT_HINT
-            setTextColor(Palette.current.hint)
-        }
-    }
-
-    /** 离开面板就退出编辑：下次进来是正常的快捷面板 */
-    override fun onDetached() {
-        val ctx = tileGrid?.context ?: return
-        if (editingPins) setEditing(ctx, false)
-    }
-
-    /** 网格里点能常驻的格子：已常驻就移除，否则加入；满了不加，提示行改说原因 */
-    private fun togglePin(context: Context, item: ToolbarItem) {
-        val pins = listener.toolbarPins()
-        val next = if (item in pins) ToolbarPinEdit.remove(pins, item) else ToolbarPinEdit.add(pins, item)
-        if (next == null) {
-            editHint?.apply {
-                text = "工具栏最多 ${ToolbarItem.MAX_PINS} 个，先移除一个"
-                setTextColor(Palette.current.accentText)
-            }
-            return
-        }
-        applyPins(context, next)
-    }
-
-    private fun applyPins(context: Context, next: List<ToolbarItem>) {
-        listener.onToolbarPinsChanged(next)
-        resetHint()
-        rebuildTiles(context)
     }
 
     /**
@@ -255,23 +154,12 @@ class QuickPanelWindow(
     private fun rebuildTiles(context: Context) {
         val grid = tileGrid ?: return
         grid.removeAllViews()
-        rebuildPreview(context)
         val st = status
         val tiles = mutableListOf<View>()
-        val pins = listener.toolbarPins()
-        val full = pins.size >= ToolbarItem.MAX_PINS
-
-        /**
-         * [icon]：字（「，」「Ａ」这类本身就是字符的）或矢量图标 [PanelIcon.Glyph]。
-         * [pin]：这一格能常驻工具栏时对应的项（编辑工具栏时据此出 ＋ / ✓）
-         */
-        fun add(icon: Any, label: String, selected: Boolean? = null, pin: ToolbarItem? = null, onClick: () -> Unit) {
-            tiles += when {
-                !editingPins -> tile(context, icon, label, selected, onClick)
-                pin == null -> tile(context, icon, label, selected) {}.apply { alpha = 0.35f }
-                else -> pinBadged(context, tile(context, icon, label, selected) { togglePin(context, pin) }, pin, pin in pins, full)
-            }
+        fun add(icon: Any, label: String, selected: Boolean? = null, onClick: () -> Unit) {
+            tiles += tile(context, icon, label, selected, onClick)
         }
+
         add("，", "中文标点", selected = st?.chinesePunct ?: true) {
             listener.onQuickCommand(EngineCmd.TogglePunct)
         }
@@ -287,199 +175,31 @@ class QuickPanelWindow(
         // 无痕是键盘自己的状态（引擎只管「这次学不学」），选中态取本端，不等引擎推送。
         // 选中态显示**实际**是否无痕：密码框里条区亮着「🕶 无痕」，这格却灭着，就对不上了
         val forced = listener.incognitoForced()
-        add(PanelIcon.Glyph.INCOGNITO, if (forced) "无痕·本框" else "无痕", selected = listener.incognito() || forced, pin = ToolbarItem.INCOGNITO) {
+        add(PanelIcon.Glyph.INCOGNITO, if (forced) "无痕·本框" else "无痕", selected = listener.incognito() || forced) {
             listener.onToggleIncognito()
             rebuildTiles(context)
         }
         // 临时拼音只对码表方案（五笔）有意义：拼音方案本来就在打拼音
         if (listener.tempPinyinAvailable()) {
-            add("拼", "临时拼音", pin = ToolbarItem.TEMP_PINYIN) { listener.onToolbarItemFromPanel(ToolbarItem.TEMP_PINYIN) }
+            add("拼", "临时拼音") { listener.onTemporaryPinyin() }
         }
-        add(PanelIcon.Glyph.QUICK_INPUT, "快捷输入", pin = ToolbarItem.QUICK_INPUT) { listener.onToolbarItemFromPanel(ToolbarItem.QUICK_INPUT) }
-        add(PanelIcon.Glyph.KEYBOARD, "键盘", pin = ToolbarItem.KEYBOARD) { listener.onOpenPanel(Target.KEYBOARD_SELECT) }
-        add(PanelIcon.Glyph.EMOJI, "表情", pin = ToolbarItem.EMOJI) { listener.onOpenPanel(Target.EMOJI) }
-        add(PanelIcon.Glyph.CLIPBOARD, "剪贴板", pin = ToolbarItem.CLIPBOARD) { listener.onOpenPanel(Target.CLIPBOARD) }
-        add(PanelIcon.Glyph.TEXT_EDIT, "文本编辑", pin = ToolbarItem.TEXT_EDIT) { listener.onOpenPanel(Target.TEXT_EDIT) }
+        add(PanelIcon.Glyph.QUICK_INPUT, "快捷输入") { listener.onQuickInput() }
+        add(PanelIcon.Glyph.KEYBOARD, "键盘") { listener.onOpenPanel(Target.KEYBOARD_SELECT) }
+        add(PanelIcon.Glyph.EMOJI, "表情") { listener.onOpenPanel(Target.EMOJI) }
+        add(PanelIcon.Glyph.CLIPBOARD, "剪贴板") { listener.onOpenPanel(Target.CLIPBOARD) }
+        add(PanelIcon.Glyph.TEXT_EDIT, "文本编辑") { listener.onOpenPanel(Target.TEXT_EDIT) }
         if (listener.voiceInputAvailable()) {
-            add(PanelIcon.Glyph.MIC, "语音输入", pin = ToolbarItem.VOICE) { listener.onVoiceInput() }
+            add(PanelIcon.Glyph.MIC, "语音输入") { listener.onVoiceInput() }
         }
-        add(PanelIcon.Glyph.GLOBE, "切换输入法", pin = ToolbarItem.SWITCH_IME) { listener.onSwitchInputMethod() }
-        add(PanelIcon.Glyph.ONE_HAND, "单手", selected = listener.oneHand(), pin = ToolbarItem.ONE_HAND) {
+        add(PanelIcon.Glyph.GLOBE, "切换输入法") { listener.onSwitchInputMethod() }
+        add(PanelIcon.Glyph.ONE_HAND, "单手", selected = listener.oneHand()) {
             listener.onToggleOneHand() // 选中态由 Service 改完配置后经 refresh 重画
         }
+        add(PanelIcon.Glyph.COLLAPSE, "收起键盘") { listener.onHideKeyboard() }
         // 「设置」固定在最后一格：主流输入法都把它放末尾，新加的格子插在它前面，它的位置不随之变
-        add(PanelIcon.Glyph.SETTINGS, "设置", pin = ToolbarItem.SETTINGS) { listener.onOpenSettings() }
+        add(PanelIcon.Glyph.SETTINGS, "设置") { listener.onOpenSettings() }
         val heightPx = tileHeightPx(context, rows = (tiles.size + COLUMNS - 1) / COLUMNS)
         for (t in tiles) grid.addView(t, cell(context, heightPx))
-    }
-
-    /**
-     * 工具栏预览：只在编辑工具栏时出现。常驻项按工具栏上的顺序、用与工具栏同样的图标排成一行，
-     * 右上角 ⊖ 移除，按住左右拖动换位；不足 [ToolbarItem.MAX_PINS] 个补虚线空位，让每格宽度稳定。
-     */
-    private fun rebuildPreview(context: Context) {
-        val row = previewRow ?: return
-        row.removeAllViews()
-        row.visibility = if (editingPins) View.VISIBLE else View.GONE
-        if (!editingPins) return
-        val density = context.resources.displayMetrics.density
-        val p = Palette.current
-        val pins = listener.toolbarPins()
-        fun slot() = LinearLayout.LayoutParams(0, MATCH, 1f).apply { marginEnd = (6 * density).toInt() }
-        if (pins.isEmpty()) {
-            row.addView(
-                TextView(context).apply {
-                    text = "点下面带 ＋ 的功能加到工具栏"
-                    textSize = 13f
-                    gravity = Gravity.CENTER
-                    setTextColor(p.hint)
-                    background = dashedBox(density, p.hint)
-                },
-                slot(),
-            )
-            return
-        }
-        pins.forEachIndexed { i, item -> row.addView(previewCell(context, row, pins, i), slot()) }
-        repeat(ToolbarItem.MAX_PINS - pins.size) {
-            row.addView(View(context).apply { background = dashedBox(density, p.hint) }, slot())
-        }
-    }
-
-    private fun dashedBox(density: Float, color: Int) = GradientDrawable().apply {
-        cornerRadius = 10 * density
-        setColor(android.graphics.Color.TRANSPARENT)
-        setStroke((1.2f * density).toInt(), color, 4 * density, 3 * density)
-    }
-
-    /** 预览里的一个常驻项：图标与真工具栏（BarView.setPinned）一致，右上角 ⊖ */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun previewCell(context: Context, row: LinearLayout, pins: List<ToolbarItem>, index: Int): View {
-        val density = context.resources.displayMetrics.density
-        val p = Palette.current
-        val item = pins[index]
-        val icon: View = item.glyph?.let { g ->
-            PanelIcon(context).apply {
-                glyph = g
-                tint = p.icon
-                boxDp = BarView.TOOLBAR_ICON_BOX_DP
-                decorative = true
-            }
-        } ?: TextView(context).apply {
-            text = item.text
-            textSize = 17f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(p.icon)
-        }
-        val cell = FrameLayout(context).apply {
-            contentDescription = "工具栏·${item.label}"
-            background = GradientDrawable().apply {
-                cornerRadius = 10 * density
-                setColor(p.key)
-            }
-            addView(icon, FrameLayout.LayoutParams(MATCH, MATCH))
-            addView(
-                badge(context, "−", p.hint, p.surface, "移除 ${item.label}") {
-                    applyPins(context, ToolbarPinEdit.remove(listener.toolbarPins(), item))
-                },
-                badgeParams(density),
-            )
-        }
-        // 按下即拖：被拖项浮起跟手，其余项让位；抬手落位才保存。⊖ 自己可点、先吃掉触摸，不会触发拖动
-        var downX = 0f
-        var target = index
-        fun settle() {
-            for (j in 0 until row.childCount) {
-                row.getChildAt(j).animate().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(120).start()
-            }
-            cell.translationZ = 0f
-        }
-        cell.setOnTouchListener { v, ev ->
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = ev.rawX
-                    target = index
-                    // 外层 ScrollView 会把横竖拖动当成滚动抢走
-                    v.parent.requestDisallowInterceptTouchEvent(true)
-                    v.translationZ = 8 * density
-                    v.animate().scaleX(1.08f).scaleY(1.08f).alpha(0.92f).setDuration(80).start()
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    // 槽位间距：预览行恒有 MAX_PINS 个子视图（常驻 + 空位），取相邻两个的左边距差
-                    val pitch = (row.getChildAt(1)?.left ?: v.width).toFloat() - row.getChildAt(0).left
-                    val dx = ev.rawX - downX
-                    v.translationX = dx
-                    val next = ToolbarPinEdit.dropIndex(v.left + v.width / 2f + dx, pitch, pins.size)
-                    if (next != target) {
-                        target = next
-                        for (j in pins.indices) {
-                            if (j == index) continue
-                            row.getChildAt(j).animate()
-                                .translationX(ToolbarPinEdit.shiftOf(j, index, target) * pitch)
-                                .setDuration(120).start()
-                        }
-                    }
-                }
-                MotionEvent.ACTION_UP -> {
-                    v.parent.requestDisallowInterceptTouchEvent(false)
-                    if (target != index) {
-                        // 推迟到本次触摸分发之后再重建：当场 removeAllViews 会给正在分发的这一格补发 CANCEL
-                        val next = ToolbarPinEdit.move(pins, index, target)
-                        row.post { applyPins(context, next) }
-                    } else {
-                        settle()
-                    }
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    v.parent.requestDisallowInterceptTouchEvent(false)
-                    settle()
-                }
-            }
-            true
-        }
-        return cell
-    }
-
-    /** 格子 / 预览项右上角的小圆钮（⊖ ＋ ✓）：自己可点，读屏念 [desc]（e2e 也按它找） */
-    private fun badge(context: Context, mark: String, bg: Int, fg: Int, desc: String, onClick: () -> Unit) =
-        TextView(context).apply {
-            text = mark
-            textSize = 12f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(fg)
-            contentDescription = desc
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(bg)
-            }
-            setHapticClick { onClick() }
-        }
-
-    private fun badgeParams(density: Float) =
-        FrameLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt(), Gravity.TOP or Gravity.END).apply {
-            topMargin = (3 * density).toInt()
-            marginEnd = (3 * density).toInt()
-        }
-
-    /**
-     * 编辑工具栏时网格里能常驻的格子：右上角 ＋（未常驻）/ ✓（已常驻，点了移除）。
-     * 已满时 ＋ 变灰，点了仍走 [togglePin]，由它提示为什么加不进去。
-     */
-    private fun pinBadged(context: Context, body: View, item: ToolbarItem, pinned: Boolean, full: Boolean): View {
-        val density = context.resources.displayMetrics.density
-        val p = Palette.current
-        val mark = when {
-            pinned -> badge(context, "✓", p.accent, p.onAccent, "已加入 ${item.label}") { togglePin(context, item) }
-            else -> badge(context, "+", if (full) p.hint else p.accent, if (full) p.surface else p.onAccent, "加入 ${item.label}") {
-                togglePin(context, item)
-            }.apply { if (full) alpha = 0.5f }
-        }
-        return FrameLayout(context).apply {
-            addView(body, FrameLayout.LayoutParams(MATCH, MATCH))
-            addView(mark, badgeParams(density))
-        }
     }
 
     /**
@@ -489,12 +209,9 @@ class QuickPanelWindow(
      */
     private fun tileHeightPx(context: Context, rows: Int): Int {
         val density = context.resources.displayMetrics.density
-        // 上下内边距；编辑工具栏时再多出提示行和预览行
-        val reserved = (8 + 8 + if (editingPins) PREVIEW_ROW_DP + 8 + 28 else 0) * density
+        val reserved = 16 * density
         val perRow = (PanelScaffold.keyboardHeightPx(context) - reserved) / rows.coerceAtLeast(1) - 6 * density
-        // 编辑工具栏时多了两行，一屏放不下就滚，不再往下压：压到 40dp 标签会被裁
-        val min = if (editingPins) EDIT_MIN_TILE_HEIGHT_DP else MIN_TILE_HEIGHT_DP
-        return perRow.coerceIn(min * density, TILE_HEIGHT_DP * density).toInt()
+        return perRow.coerceIn(MIN_TILE_HEIGHT_DP * density, TILE_HEIGHT_DP * density).toInt()
     }
 
     private fun cell(context: Context, heightPx: Int) = GridLayout.LayoutParams().apply {
@@ -543,8 +260,6 @@ class QuickPanelWindow(
             setHapticClick { onClick() }
         }
     }
-
-    private val MATCH = android.view.ViewGroup.LayoutParams.MATCH_PARENT
 }
 
 /**
