@@ -25,8 +25,8 @@ sealed interface EditOp {
     /** 删除光标前 [count] 个字符后插入 [text]（一步完成，宿主撤销栈才记成一次） */
     data class ReplaceBackward(val count: Int, val text: String) : EditOp
 
-    /** 光标水平移动（正右负左），单位字符 */
-    data class MoveCursor(val delta: Int) : EditOp
+    /** 光标水平移动（正右负左），宿主读不到光标位置时改发方向键。 */
+    data class MoveCursor(val delta: Int, val fallbackSteps: Int = kotlin.math.abs(delta)) : EditOp
 }
 
 sealed interface UiEvent {
@@ -177,6 +177,9 @@ enum class KeySource { TOUCH, PHYSICAL }
  *   （与桌面「C++ 吃键集 ⊆ Rust 出字集」契约同构）
  */
 interface ImeSession {
+    /** 符号页原样选择标点时使用的配对表。 */
+    fun symbolPairs(): SymbolPairs? = null
+
     /** UI 事件回调（主线程调用） */
     var listener: ((UiEvent) -> Unit)?
 

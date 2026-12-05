@@ -165,6 +165,10 @@ class RustSession(
     override fun setPrecedingText(text: String) =
         guard.run("setPrecedingText", Unit) { core.setPrecedingText(text) }
 
+    override fun symbolPairs(): SymbolPairs? = guard.run("symbolPairs", null) {
+        SymbolPairs.fromConfig(core.configSnapshot())
+    }
+
     override fun separatorKey(): Char? =
         guard.run<String?>("separatorKey", null) { core.separatorKey() }?.firstOrNull()
 

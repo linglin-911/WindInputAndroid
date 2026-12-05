@@ -79,6 +79,8 @@ class DeferredSession(
     /** 后台命令进行中：此时核心可能正占着锁现编词库，主线程不碰它 */
     val busy: Boolean get() = pending > 0
 
+    override fun symbolPairs(): SymbolPairs? = if (busy) null else delegate?.symbolPairs()
+
     /** 忙时 [schemas] 给最近一次读到的列表，不去等锁 */
     @Volatile
     private var lastSchemas: List<SchemaEntry> = emptyList()

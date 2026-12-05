@@ -1127,7 +1127,7 @@ class WindInputImeService :
                         wroteText = true
                         deleteUndo.invalidate()
                     }
-                    is EditOp.MoveCursor -> moveCursor(ic, op.delta)
+                    is EditOp.MoveCursor -> moveCursor(ic, op.delta, op.fallbackSteps)
                 }
             }
         } finally {
@@ -1143,13 +1143,17 @@ class WindInputImeService :
         text.all { it == ' ' || it == '\u200B' || it == '\u2800' }
 
     /** 相对移动光标：取当前选区绝对位置再 setSelection，比连发方向键可靠 */
-    private fun moveCursor(ic: android.view.inputmethod.InputConnection, delta: Int) {
+    private fun moveCursor(
+        ic: android.view.inputmethod.InputConnection,
+        delta: Int,
+        fallbackSteps: Int = kotlin.math.abs(delta),
+    ) {
         if (delta == 0) return
         val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
         if (extracted == null) {
             // 拿不到选区时退回方向键（部分宿主不支持 ExtractedText）
             val code = if (delta > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-            repeat(kotlin.math.abs(delta)) { sendDownUpKeyEvents(code) }
+            repeat(fallbackSteps) { sendDownUpKeyEvents(code) }
             return
         }
         val pos = (extracted.startOffset + extracted.selectionEnd + delta).coerceAtLeast(0)
@@ -1440,7 +1444,7 @@ class WindInputImeService :
         if (symbolHistoryInBar) {
             loadedCandidates.getOrNull(index)?.let {
                 recentSymbolStore.record(it)
-                commitDirect(it)
+                onSymbolSelected(it)
                 // 与点符号格子一致：没锁定就退回键盘，锁定则停在本页继续点
                 if (!isSymbolLocked()) onSymbolBack()
             }
@@ -2252,8 +2256,13 @@ class WindInputImeService :
 
     // ── 分类符号页 ───────────────────────────────────────────────
 
+    private var symbolPairs: com.windinput.ime.core.SymbolPairs? = null
+
     override fun onSymbolSelected(symbol: String) {
-        commitDirect(symbol)
+        val closing = if (directInput) null else {
+            symbolPairs?.closingFor(symbol, keyboardWindow?.keyboardView?.chinesePunct == true)
+        }
+        commitDirect(symbol, closing)
     }
 
     /** 符号页开着时条区候选行放最近用过的符号（点了直接上屏）；为 false 时条区照常 */
@@ -2283,6 +2292,7 @@ class WindInputImeService :
      * （「常用」格子里不再重复放它们）。收起符号页时还原。
      */
     override fun onSymbolPageShown(shown: Boolean) {
+        symbolPairs = if (shown && !directInput) session.symbolPairs() else null
         if (shown) {
             if (composing) return
             val recent = recentSymbolStore.list()
@@ -2315,13 +2325,13 @@ class WindInputImeService :
     override fun onSymbolLockChanged(locked: Boolean) = userConfig.put("ui.android.symbol_lock", locked)
 
     /**
-     * 不经引擎、原样上屏（数字键盘、符号页、表情）。
+     * 原样上屏（数字键盘、符号页、表情）。符号页选中已配置的左符号时一起插入右符号。
      *
      * 有编码时先把首选上屏，再接这个字符——与在编码后打一个标点的效果一样（引擎打标点也是
      * 先顶首选）。没有候选的编码（五笔打了空码）上屏原文。不先处理的话，编码还挂在引擎里，
      * 字符却已插到了它前面。选词是同步回调，上屏顺序有保证。
      */
-    private fun commitDirect(text: String) {
+    private fun commitDirect(text: String, closing: String? = null) {
         deleteUndo.invalidate()
         if (composing && !directInput) {
             if (loadedCandidates.isNotEmpty()) {
@@ -2330,7 +2340,12 @@ class WindInputImeService :
                 session.keyPressed(KeyAction.Enter, false)
             }
         }
-        currentInputConnection?.commitText(text, 1)
+        val ic = currentInputConnection ?: return
+        if (closing == null) {
+            ic.commitText(text, 1)
+        } else {
+            applyEdits(ic, listOf(EditOp.Commit(text + closing), EditOp.MoveCursor(-closing.length, fallbackSteps = 1)))
+        }
     }
 
     override fun onEmojiBackspace() {

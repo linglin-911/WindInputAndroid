@@ -1159,6 +1159,15 @@ check "常用第一格仍是固定的「，」" "。，" "$(get_pad_text)"
 # 没锁定：点完符号已自动回到 123 层，直接点「返回」回字母层（再点面板的返回会重新进符号页）
 tap_cell 3 "${SYM_W[3]}" 1
 
+section "[26b] 符号页：左括号自动配对，光标落在括号内"
+reset_pad
+tap_ime 符号
+tap_ime '（'
+check "从符号页选全角左括号" "（）" "$(get_pad_text)"
+tap_ime 符号
+tap_ime '，'
+check "之后的标点插在括号中间" "（，）" "$(get_pad_text)"
+
 section "[27] 英文补全：点候选上屏补全词并自动加空格"
 reset_pad
 tap_key LANG; sleep 4
